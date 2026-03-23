@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Console du Maître de Jeu - Terminal Hacking</title>
+    
+    <!-- Chargement des bibliothèques nécessaires via CDN -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        body { margin: 0; padding: 0; background-color: #0f172a; } /* slate-900 */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; } /* slate-800 */
+        ::-webkit-scrollbar-thumb { background: #3b82f6; } /* blue-500 */
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useRef, useEffect } = React;
+
+        const TerminalEditor = () => {
+          const [baseDifficulty, setBaseDifficulty] = useState(5);
+          const [successes, setSuccesses] = useState(0); // Réglette de 0 à 10
+          const [network, setNetwork] = useState('O/I'); 
+          
+          const [networkName, setNetworkName] = useState('O/Ï DARKWEB NODE');
+          const [computerName, setComputerName] = useState('NODE-1');
+
+          const [items, setItems] = useState([
+            { id: 'trash', type: 'trash', title: 'Corbeille', x: 20, y: 450, parentId: null },
+            { id: 1, type: 'file', title: 'Note_Secrète.txt', content: 'Le code du coffre est 0451.', x: 120, y: 20, parentId: null },
+          ]);
+          
+          const [currentFolderId, setCurrentFolderId] = useState(null);
+          const [selectedItemId, setSelectedItemId] = useState(null); 
+
+          const [dragInfo, setDragInfo] = useState(null);
+          const desktopRef = useRef(null);
+
+          const [systemTime] = useState(() => {
+            const h = Math.floor(Math.random() * 24).toString().padStart(2, '0');
+            const m = Math.floor(Math.random() * 60).toString().padStart(2, '0');
+            return `${h}:${m}`;
+          });
+
+          const finalDifficulty = Math.max(1, Math.min(10, baseDifficulty - successes));
+
+          const handleNetworkChange = (newNet) => {
+            setNetwork(newNet);
+            if (newNet === 'I/O') {
+              if (networkName === 'O/Ï DARKWEB NODE') setNetworkName('I/O OFFICIAL MAINFRAME');
+              if (computerName === 'NODE-1') setComputerName('SERVER-ALPHA');
+            } else {
+              if (networkName === 'I/O OFFICIAL MAINFRAME') setNetworkName('O/Ï DARKWEB NODE');
+              if (computerName === 'SERVER-ALPHA') setComputerName('NODE-1');
+            }
+          };
+
+          const addItem = (type) => {
+            const newItem = { 
+              id: Date.now(), 
+              type: type, 
+              title: type === 'folder' ? 'Nouveau_Dossier' : 'Nouveau_Document.txt', 
+              content: '', 
+              x: 50 + Math.random() * 50, 
+              y: 50 + Math.random() * 50, 
+              parentId: currentFolderId 
+            };
+            setItems([...items, newItem]);
+            if (type === 'file') setSelectedItemId(newItem.id);
+          };
+
+          const removeItem = (id) => {
+            if (id === 'trash') return; 
+            const newItems = items.filter(i => i.id !== id && i.parentId !== id);
+            setItems(newItems);
+            setSelectedItemId(null);
+          };
+
+          const updateSelectedItem = (key, value) => {
+            setItems(items.map(f => f.id === selectedItemId ? { ...f, [key]: value } : f));
+          };
+
+          const selectedItem = items.find(f => f.id === selectedItemId);
+          const currentItems = items.filter(i => i.parentId === currentFolderId);
+          const currentFolder = items.find(i => i.id === currentFolderId);
+
+          const handleMouseDown = (e, id) => {
+            e.stopPropagation();
+            const item = items.find(i => i.id === id);
+            setDragInfo({ id, startX: e.clientX, startY: e.clientY, initialX: item.x, initialY: item.y, isDragging: false });
+          };
+
+          const handleMouseMove = (e) => {
+            if (!dragInfo) return;
+            const dx = e.clientX - dragInfo.startX;
+            const dy = e.clientY - dragInfo.startY;
+
+            if (!dragInfo.isDragging && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) {
+              setDragInfo({ ...dragInfo, isDragging: true });
+            }
+
+            if (dragInfo.isDragging && desktopRef.current) {
+              const rect = desktopRef.current.getBoundingClientRect();
+              let newX = Math.max(0, Math.min(dragInfo.initialX + dx, rect.width - 80));
+              let newY = Math.max(0, Math.min(dragInfo.initialY + dy, rect.height - 120));
+              setItems(items.map(item => item.id === dragInfo.id ? { ...item, x: newX, y: newY } : item));
+            }
+          };
+
+          const handleMouseUp = () => {
+            if (dragInfo) {
+              if (!dragInfo.isDragging) {
+                const item = items.find(i => i.id === dragInfo.id);
+                if (item.type === 'folder' || item.type === 'trash') {
+                  setCurrentFolderId(item.id);
+                } else if (item.type === 'file') {
+                  setSelectedItemId(item.id);
+                }
+              } else {
+                const droppedItem = items.find(i => i.id === dragInfo.id);
+                const targetFolder = items.find(i => 
+                  (i.type === 'folder' || i.type === 'trash') &&
+                  i.id !== droppedItem.id &&
+                  i.parentId === droppedItem.parentId &&
+                  Math.abs(i.x - droppedItem.x) < 50 && 
+                  Math.abs(i.y - droppedItem.y) < 50
+                );
+
+                if (targetFolder) {
+                  setItems(items.map(i => i.id === droppedItem.id ? { ...i, parentId: targetFolder.id, x: 20 + Math.random() * 20, y: 20 + Math.random() * 20 } : i));
+                }
+              }
+            }
+            setDragInfo(null);
+          };
+
+          const DesktopIcon = ({ type, isOfficial }) => {
+            const stroke = "currentColor";
+            const className = "w-12 h-12 mb-2 transition-transform transform group-hover:scale-110";
+            if (type === 'file') return <svg className={className} fill="none" stroke={stroke} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 9h1.5m-1.5 4h6m-6 4h6"></path></svg>;
+            if (type === 'folder') return <svg className={className} fill="none" stroke={stroke} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path></svg>;
+            if (type === 'trash') {
+              if (isOfficial) return <svg className={className} fill="none" stroke={stroke} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>;
+              return <svg className={className} fill="none" stroke={stroke} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>;
+            }
+            return null;
+          };
+
+          const generateTrialHTML = () => {
+            const gameSourceCode = `
+              const { useState, useEffect, useRef } = React;
+
+              const DICTIONARY = {
+                4: ["CHAT", "CODE", "PAIX", "MURS", "RAGE", "LUNE", "VOIE", "BASE", "CLEF", "FAUX", "VRAI", "ZERO", "TEST", "LION", "LOUP", "JOUR", "NUIT", "VENT", "PORT", "MOTS", "JEUX", "VOIX", "DANS", "SOUS"],
+                5: ["PORTE", "CHIEN", "TABLE", "LIVRE", "ROUTE", "ACCES", "CODES", "VIRUS", "DRONE", "ECRAN", "SABLE", "ROCHE", "CRAIE", "OMBRE", "PHARE", "PILOT", "TRACE", "BANDE", "CAVES", "LIGNE"],
+                6: ["PIRATE", "SECRET", "ENIGME", "CHEVAL", "CASQUE", "RESEAU", "DONNEE", "DISQUE", "ROBOTS", "ASTUCE", "DANGER", "ACCENT", "BOUCLE", "CHAMPS", "CLASSE", "CODAGE", "HACHER", "MODULE"],
+                7: ["SYSTEME", "HACKEUR", "DONNEES", "SERVEUR", "CONSOLE", "MEMOIRE", "CRYPTES", "DEFAUTS", "ERREURS", "ALERTES", "RESEAUX", "SAISIES", "ENTREES", "SORTIES", "VITESSE", "RISQUES"],
+                8: ["SECURITE", "LOGICIEL", "INVASION", "PAREFEUX", "ANALYSES", "COUPLAGE", "REGISTRE", "VARIABLE", "POINTEUR", "FONCTION", "TERMINAL", "PIRATAGE", "CONTROLE", "COMMANDE"],
+                9: ["CRYPTAGES", "RECHERCHE", "PROTOCOLE", "CONNEXION", "PARAMETRE", "VARIABLES", "PROCEDURE", "INCONNUES", "DOCUMENTS", "INTERFACE", "AFFICHAGE", "PROGRAMME", "DIFFUSION"],
+                10: ["ORDINATEUR", "NAVIGATION", "TRAITEMENT", "SIMULATION", "PROTECTION", "UTILITAIRE", "IDENTIFIER", "ALGORITHME", "EXECUTABLE", "CONNEXIONS", "PARAMETRES", "INDICATEUR", "GRAPHIQUES"]
+              };
+
+              const GARBAGE_CHARS = "!@#$%^&*()_+-=[]{}|;':\\\\",./<>?";
+
+              const getDifficultySettings = (level) => {
+                const settings = {
+                  1: { length: 4, count: 6, tries: 5 }, 2: { length: 4, count: 8, tries: 5 }, 3: { length: 5, count: 9, tries: 4 },
+                  4: { length: 5, count: 10, tries: 4 }, 5: { length: 6, count: 11, tries: 4 }, 6: { length: 6, count: 12, tries: 4 },
+                  7: { length: 7, count: 13, tries: 4 }, 8: { length: 8, count: 14, tries: 3 }, 9: { length: 9, count: 15, tries: 3 },
+                  10: { length: 10, count: 15, tries: 3 },
+                };
+                return settings[level];
+              };
+
+              const VectorIcon = ({ type, isOfficial }) => {
+                const stroke = "currentColor";
+                const className = "w-12 h-12 mb-2 transition-transform transform group-hover:scale-110";
+                if (type === 'file') return <svg className={className} fill="none" stroke={stroke} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M9 9h1.5m-1.5 4h6m-6 4h6"></path></svg>;
+                if (type === 'folder') return <svg className={className} fill="none" stroke={stroke} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M3 7v10a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-6l-2-2H5a2 2 0 00-2 2z"></path></svg>;
+                if (type === 'trash') {
+                  if (isOfficial) return <svg className={className} fill="none" stroke={stroke} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>;
+                  return <svg className={className} fill="none" stroke={stroke} viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"></path></svg>;
+                }
+                return null;
+              };
+
+              const App = () => {
+                const [gameState, setGameState] = useState('MENU'); 
+                const [password, setPassword] = useState('');
+                const [triesLeft, setTriesLeft] = useState(4);
+                const [maxTries, setMaxTries] = useState(4);
+                const [history, setHistory] = useState([]);
+                const [memoryGrid, setMemoryGrid] = useState([]);
+                const [wordsList, setWordsList] = useState([]);
+                
+                const [items, setItems] = useState(window.INJECTED_ITEMS);
+                const [currentFolderId, setCurrentFolderId] = useState(null);
+                const [viewingItemId, setViewingItemId] = useState(null);
+                const [dragInfo, setDragInfo] = useState(null);
+
+                const [systemTime] = useState(() => {
+                  const h = Math.floor(Math.random() * 24).toString().padStart(2, '0');
+                  const m = Math.floor(Math.random() * 60).toString().padStart(2, '0');
+                  return h + ':' + m;
+                });
+                
+                const endRef = useRef(null);
+                const desktopRef = useRef(null);
+
+                const isOfficial = window.INJECTED_NETWORK === 'I/O';
+                const THEME = isOfficial ? {
+                  bg: 'bg-white', textMain: 'text-gray-900', textAddress: 'text-gray-400', selection: 'selection:bg-blue-500 selection:text-white',
+                  borderMain: 'border-gray-300', borderDim: 'border-gray-200', buttonBg: 'bg-blue-600', buttonText: 'text-white', buttonHover: 'hover:bg-blue-700',
+                  shadow: 'shadow-[0_0_20px_rgba(59,130,246,0.15)]', panelBg: 'bg-white', logBg: 'bg-gray-50', logo: '🌳',
+                  scanline: 'bg-[linear-gradient(rgba(255,255,255,0)_50%,rgba(0,0,0,0.03)_50%)]', success: 'border-blue-500 bg-blue-100 text-blue-800', error: 'border-red-500 bg-red-100 text-red-800',
+                  hoverAction: 'hover:bg-blue-500 hover:text-white', activeAction: 'bg-blue-100 border-blue-500', desktopBg: 'bg-blue-50', iconHover: 'hover:bg-blue-100/50 text-blue-600',
+                  windowBg: 'bg-white', windowHeader: 'bg-blue-100 border-blue-200 text-blue-900', windowBorder: 'border-blue-200 shadow-xl',
+                  taskbarBg: 'bg-gray-200 border-gray-300 text-gray-800'
+                } : {
+                  bg: 'bg-black', textMain: 'text-red-500', textAddress: 'text-red-900', selection: 'selection:bg-red-500 selection:text-black',
+                  borderMain: 'border-red-500', borderDim: 'border-red-500/30', buttonBg: 'bg-red-600', buttonText: 'text-black', buttonHover: 'hover:bg-red-500',
+                  shadow: 'shadow-[0_0_15px_rgba(239,68,68,0.3)]', panelBg: 'bg-black', logBg: 'bg-red-950/20', logo: '💀',
+                  scanline: 'bg-[linear-gradient(rgba(18,16,16,0)_50%,rgba(0,0,0,0.25)_50%),linear-gradient(90deg,rgba(255,0,0,0.06),rgba(0,0,0,0),rgba(255,0,0,0.06))]', success: 'border-red-500 bg-red-500/20 text-red-500', error: 'border-red-500 bg-red-500/20 text-red-500',
+                  hoverAction: 'hover:bg-red-500 hover:text-black', activeAction: 'bg-red-500/20 border-red-500', desktopBg: 'bg-[#0a0000]', iconHover: 'hover:bg-red-900/40 text-red-500',
+                  windowBg: 'bg-black', windowHeader: 'bg-red-950 border-red-900 text-red-500', windowBorder: 'border-red-500 shadow-[0_0_30px_rgba(239,68,68,0.2)]',
+                  taskbarBg: 'bg-red-950/80 border-red-900 text-red-500'
+                };
+
+                useEffect(() => { if (endRef.current) endRef.current.scrollIntoView({ behavior: 'smooth' }); }, [history]);
+
+                const startGame = () => {
+                  const settings = getDifficultySettings(window.INJECTED_DIFFICULTY);
+                  setMaxTries(settings.tries); setTriesLeft(settings.tries); setGameState('PLAYING');
+                  setHistory([window.INJECTED_NETWORK_NAME, "Connexion en cours...", "Saisissez le mot de passe."]);
+
+                  const availableWords = [...DICTIONARY[settings.length]].sort(() => 0.5 - Math.random());
+                  const selectedWords = availableWords.slice(0, settings.count);
+                  const chosenPassword = selectedWords[Math.floor(Math.random() * selectedWords.length)];
+                  setPassword(chosenPassword);
+                  const wordsObj = selectedWords.map(w => ({ text: w, isDud: w !== chosenPassword, isRemoved: false }));
+                  setWordsList(wordsObj);
+
+                  const LINES_COUNT = 40; const CHARS_PER_LINE = 16; const totalSlots = LINES_COUNT * CHARS_PER_LINE;
+                  let rawMemory = new Array(totalSlots).fill(null);
+
+                  const findEmptySpace = (length) => {
+                    let attempts = 0;
+                    while (attempts < 1000) {
+                      let startIndex = Math.floor(Math.random() * (totalSlots - length));
+                      const startLine = Math.floor(startIndex / CHARS_PER_LINE);
+                      const endLine = Math.floor((startIndex + length - 1) / CHARS_PER_LINE);
+                      if (startLine === endLine) {
+                        let isEmpty = true;
+                        for (let i = 0; i < length; i++) { if (rawMemory[startIndex + i] !== null) { isEmpty = false; break; } }
+                        if (isEmpty) return startIndex;
+                      }
+                      attempts++;
+                    }
+                    return -1;
+                  };
+
+                  const placedWordsMap = {}; 
+                  wordsObj.forEach(wordObj => {
+                    const idx = findEmptySpace(wordObj.text.length);
+                    if (idx !== -1) { placedWordsMap[idx] = wordObj; for (let i = 0; i < wordObj.text.length; i++) rawMemory[idx + i] = 'WORD_PLACEHOLDER'; }
+                  });
+
+                  const baseBrackets = 4 + Math.floor(Math.random() * 3); 
+                  const bonusBrackets = Math.floor(window.INJECTED_SUCCESSES * 1.5);
+                  const numBrackets = baseBrackets + bonusBrackets; 
+                  
+                  const bracketPairs = [['<', '>'], ['[', ']'], ['{', '}'], ['(', ')']];
+                  const placedBracketsMap = {};
+
+                  for (let b = 0; b < numBrackets; b++) {
+                    const pair = bracketPairs[Math.floor(Math.random() * bracketPairs.length)];
+                    const bracketLength = 3 + Math.floor(Math.random() * 4); 
+                    const idx = findEmptySpace(bracketLength);
+                    if (idx !== -1) {
+                      placedBracketsMap[idx] = { id: b, char: pair[0], isOpening: true };
+                      for (let i = 1; i < bracketLength - 1; i++) placedBracketsMap[idx + i] = { id: b, char: GARBAGE_CHARS[Math.floor(Math.random() * GARBAGE_CHARS.length)], isOpening: false };
+                      placedBracketsMap[idx + bracketLength - 1] = { id: b, char: pair[1], isOpening: false };
+                      for (let i = 0; i < bracketLength; i++) rawMemory[idx + i] = 'BRACKET_PLACEHOLDER';
+                    }
+                  }
+
+                  let finalGrid = []; let baseHexAddress = 0xF100 + Math.floor(Math.random() * 0x0800);
+                  const SAFE_GARBAGE = "!@#$%^&*_+-=|;':\\\\",./?";
+
+                  for (let l = 0; l < LINES_COUNT; l++) {
+                    let lineTokens = []; let c = 0; let openBracketsStack = []; 
+                    while (c < CHARS_PER_LINE) {
+                      let globalIdx = l * CHARS_PER_LINE + c;
+                      if (placedWordsMap[globalIdx]) {
+                        const wordObj = placedWordsMap[globalIdx];
+                        lineTokens.push({ type: 'word', obj: wordObj });
+                        c += wordObj.text.length; openBracketsStack = []; 
+                      } else if (placedBracketsMap[globalIdx]) {
+                        const bData = placedBracketsMap[globalIdx];
+                        lineTokens.push({ type: 'bracket_char', char: bData.char, id: bData.id, isOpening: bData.isOpening, used: false });
+                        if (['<', '[', '{', '('].includes(bData.char)) openBracketsStack.push(bData.char);
+                        c++;
+                      } else {
+                        let char = GARBAGE_CHARS[Math.floor(Math.random() * GARBAGE_CHARS.length)];
+                        const closingPairs = { '>':'<', ']':'[', '}':'{', ')':'(' };
+                        if (closingPairs[char] && openBracketsStack.includes(closingPairs[char])) char = SAFE_GARBAGE[Math.floor(Math.random() * SAFE_GARBAGE.length)];
+                        if (['<', '[', '{', '('].includes(char)) openBracketsStack.push(char);
+                        lineTokens.push({ type: 'garbage', text: char }); c++;
+                      }
+                    }
+                    finalGrid.push({ address: "0x" + (baseHexAddress + (l * 12)).toString(16).toUpperCase(), tokens: lineTokens });
+                  }
+                  setMemoryGrid(finalGrid);
+                };
+
+                const getSimilarity = (guess, target) => { let matches = 0; for (let i = 0; i < guess.length; i++) { if (guess[i] === target[i]) matches++; } return matches; };
+
+                const handleWordClick = (wordObj) => {
+                  if (gameState !== 'PLAYING' || wordObj.isRemoved) return;
+                  const similarity = getSimilarity(wordObj.text, password);
+                  const newHistory = [...history, "> " + wordObj.text];
+
+                  if (wordObj.text === password) {
+                    newHistory.push("Exact: " + similarity + "/" + password.length);
+                    newHistory.push("ACCÈS AUTORISÉ.");
+                    setHistory(newHistory); setGameState('WON');
+                  } else {
+                    const remaining = triesLeft - 1;
+                    newHistory.push("Refusé."); newHistory.push("Similitude: " + similarity + "/" + password.length);
+                    setHistory(newHistory); setTriesLeft(remaining);
+                    if (remaining <= 0) { newHistory.push("VERROUILLAGE DU TERMINAL."); setHistory(newHistory); setGameState('LOST'); }
+                  }
+                };
+
+                const handleSecretClick = (lineIdx, tokenIdx) => {
+                  if (gameState !== 'PLAYING') return;
+                  const token = memoryGrid[lineIdx].tokens[tokenIdx];
+                  if (token.type !== 'bracket_char' || token.used) return;
+                  const secretId = token.id; let sequenceText = "";
+                  const newGrid = [...memoryGrid];
+                  newGrid.forEach(line => { line.tokens.forEach(t => { if (t.type === 'bracket_char' && t.id === secretId) { t.used = true; sequenceText += t.char; } }); });
+                  setMemoryGrid(newGrid);
+                  const newHistory = [...history, "> " + sequenceText];
+
+                  if (Math.random() < 0.2 && triesLeft < maxTries) {
+                    setTriesLeft(maxTries); newHistory.push("Essais réinitialisés.");
+                  } else {
+                    const activeDuds = wordsList.filter(w => w.isDud && !w.isRemoved);
+                    if (activeDuds.length > 0) {
+                      const dudToRemove = activeDuds[Math.floor(Math.random() * activeDuds.length)];
+                      dudToRemove.isRemoved = true; setWordsList([...wordsList]); newHistory.push("Fausse piste retirée.");
+                    } else { newHistory.push("Erreur de format."); }
+                  }
+                  setHistory(newHistory);
+                };
+
+                const handleMouseDown = (e, id) => {
+                  e.stopPropagation();
+                  const item = items.find(i => i.id === id);
+                  setDragInfo({ id, startX: e.clientX, startY: e.clientY, initialX: item.x, initialY: item.y, isDragging: false });
+                };
+
+                const handleMouseMove = (e) => {
+                  if (!dragInfo) return;
+                  const dx = e.clientX - dragInfo.startX; const dy = e.clientY - dragInfo.startY;
+                  if (!dragInfo.isDragging && (Math.abs(dx) > 3 || Math.abs(dy) > 3)) setDragInfo({ ...dragInfo, isDragging: true });
+
+                  if (dragInfo.isDragging && desktopRef.current) {
+                    const rect = desktopRef.current.getBoundingClientRect();
+                    let newX = Math.max(0, Math.min(dragInfo.initialX + dx, rect.width - 80));
+                    let newY = Math.max(0, Math.min(dragInfo.initialY + dy, rect.height - 120));
+                    setItems(items.map(item => item.id === dragInfo.id ? { ...item, x: newX, y: newY } : item));
+                  }
+                };
+
+                const handleMouseUp = () => {
+                  if (dragInfo) {
+                    if (!dragInfo.isDragging) {
+                      const item = items.find(i => i.id === dragInfo.id);
+                      if (item.type === 'folder' || item.type === 'trash') setCurrentFolderId(item.id);
+                      else if (item.type === 'file') setViewingItemId(item.id);
+                    } else {
+                      const droppedItem = items.find(i => i.id === dragInfo.id);
+                      const targetFolder = items.find(i => 
+                        (i.type === 'folder' || i.type === 'trash') && i.id !== droppedItem.id && i.parentId === droppedItem.parentId &&
+                        Math.abs(i.x - droppedItem.x) < 50 && Math.abs(i.y - droppedItem.y) < 50
+                      );
+                      if (targetFolder) setItems(items.map(i => i.id === droppedItem.id ? { ...i, parentId: targetFolder.id, x: 20 + Math.random()*20, y: 20 + Math.random()*20 } : i));
+                    }
+                  }
+                  setDragInfo(null);
+                };
+
+                const renderDesktop = () => {
+                  const currentItems = items.filter(i => i.parentId === currentFolderId);
+                  const activeItem = items.find(i => i.id === viewingItemId);
+                  const currentFolder = items.find(i => i.id === currentFolderId);
+                  let folderPath = "Bureau";
+                  if (currentFolder) folderPath += " > " + currentFolder.title;
+
+                  return (
+                    <div ref={desktopRef} onMouseMove={handleMouseMove} onMouseUp={handleMouseUp} onMouseLeave={handleMouseUp} className={"relative w-full h-[600px] border flex flex-col overflow-hidden select-none " + THEME.borderDim + " " + THEME.desktopBg}>
+                      {currentFolderId && (
+                        <div className={"w-full p-2 border-b flex justify-between items-center z-10 " + THEME.windowHeader}>
+                          <span className="font-bold opacity-70">{folderPath}</span>
+                          <button onClick={() => setCurrentFolderId(null)} className="px-3 hover:bg-black/20 rounded font-bold">⬅ Retour au Bureau</button>
+                        </div>
+                      )}
+
+                      <div className="flex-1 relative w-full h-full">
+                        {currentItems.map(item => (
+                          <div key={item.id} onMouseDown={(e) => handleMouseDown(e, item.id)} style={{ position: 'absolute', left: item.x, top: item.y, zIndex: dragInfo?.id === item.id ? 50 : 10 }} className={"w-24 flex flex-col items-center gap-2 p-2 rounded cursor-pointer group " + THEME.iconHover + (dragInfo?.id === item.id ? " opacity-80 scale-105" : "")}>
+                            <VectorIcon type={item.type} isOfficial={isOfficial} />
+                            <span className="text-xs text-center break-words w-full px-1 bg-black/50 text-white rounded pointer-events-none">
+                              {item.title}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {activeItem && (
+                        <div className={"absolute inset-8 border flex flex-col z-40 shadow-2xl " + THEME.windowBg + " " + THEME.windowBorder}>
+                          <div className={"flex justify-between items-center p-3 border-b " + THEME.windowHeader}>
+                            <span className="font-bold flex items-center gap-2">
+                              <div className="w-5 h-5"><VectorIcon type={activeItem.type} isOfficial={isOfficial} /></div>
+                              {activeItem.title}
+                            </span>
+                            <button onClick={() => setViewingItemId(null)} className="px-3 py-1 hover:bg-black/20 rounded font-bold">X</button>
+                          </div>
+                          <div className="flex-1 p-6 overflow-y-auto font-mono whitespace-pre-wrap leading-relaxed">
+                            {activeItem.content}
+                          </div>
+                        </div>
+                      )}
+
+                      <div className={"w-full flex justify-between items-center p-2 text-sm z-30 border-t " + THEME.taskbarBg}>
+                        <div className="flex items-center gap-3 font-bold">
+                          <span className="text-lg">{THEME.logo}</span>
+                          <span>{isOfficial ? 'I/O' : 'O/Ï'}</span>
+                          <span className="opacity-50">|</span>
+                          <span>Aldébaran Online</span>
+                        </div>
+                        <div className="flex items-center gap-3 font-bold">
+                          <span className="animate-pulse">🟢 En ligne</span>
+                          <span>{systemTime}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                };
+
+                return (
+                  <div className={"min-h-screen font-mono p-4 flex flex-col items-center justify-center " + THEME.bg + " " + THEME.textMain + " " + THEME.selection}>
+                    <div className={"fixed inset-0 pointer-events-none z-50 opacity-50 " + THEME.scanline}></div>
+                    <div className={"w-full max-w-6xl border-2 p-6 rounded-lg relative z-10 " + THEME.borderMain + " " + THEME.panelBg + " " + THEME.shadow}>
+                      <div className={"mb-6 flex justify-between items-end border-b pb-4 " + THEME.borderDim}>
+                        <div className="flex items-center gap-4">
+                          <span className="text-4xl">{THEME.logo}</span>
+                          <div>
+                            <h1 className="text-2xl md:text-3xl font-bold uppercase tracking-widest">{window.INJECTED_NETWORK_NAME}</h1>
+                            <p className="opacity-70 text-sm">SECURE LOGIN ENCRYPTED</p>
+                          </div>
+                        </div>
+                        <div className="text-right hidden md:block">
+                          <p className="text-sm opacity-70">Server {window.INJECTED_COMPUTER_NAME}</p>
+                        </div>
+                      </div>
+
+                      {gameState === 'DESKTOP' ? renderDesktop() : gameState === 'MENU' ? (
+                        <div className="flex flex-col items-center justify-center py-20 space-y-8">
+                          <h2 className="text-4xl animate-pulse">TERMINAL VERROUILLÉ</h2>
+                          <p className="text-xl">Veuillez entrer vos identifiants administrateur.</p>
+                          <button onClick={startGame} className={"px-8 py-3 font-bold text-xl transition-all uppercase tracking-widest " + THEME.buttonBg + " " + THEME.buttonText + " " + THEME.buttonHover}>Tenter le piratage</button>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col md:flex-row gap-8">
+                          <div className="flex-1">
+                            <div className="mb-4">
+                              <p className="uppercase text-lg">Tentatives restantes : <span className="ml-4 font-bold text-xl tracking-[0.5em]">{Array.from({ length: maxTries }).map((_, i) => (<span key={i} className={i < triesLeft ? "opacity-100" : "opacity-20"}>■</span>))}</span></p>
+                            </div>
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-x-12 gap-y-1 text-sm md:text-base leading-tight select-none">
+                              <div className="flex flex-col space-y-1">
+                                {memoryGrid.slice(0, 20).map((line, lIdx) => (
+                                  <div key={"col1-"+lIdx} className="flex space-x-4">
+                                    <span className={"select-none " + THEME.textAddress}>{line.address}</span>
+                                    <span className="tracking-[0.2em] whitespace-pre">
+                                      {line.tokens.map((token, tIdx) => {
+                                        if (token.type === 'word') {
+                                          const displayText = token.obj.isRemoved ? '.'.repeat(token.obj.text.length) : token.obj.text;
+                                          return (<span key={tIdx} onClick={() => handleWordClick(token.obj)} className={"cursor-text " + (token.obj.isRemoved ? "opacity-30 pointer-events-none" : "")}>{displayText}</span>);
+                                        } else if (token.type === 'bracket_char') {
+                                          return (<span key={tIdx} onClick={() => handleSecretClick(lIdx, tIdx)} className={"cursor-text " + (token.used ? "opacity-30 pointer-events-none" : "")}>{token.char}</span>);
+                                        } else return <span key={tIdx} className="cursor-text">{token.text}</span>;
+                                      })}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                              <div className="flex flex-col space-y-1 hidden md:flex">
+                                {memoryGrid.slice(20, 40).map((line, lIdx) => (
+                                  <div key={"col2-"+lIdx} className="flex space-x-4">
+                                    <span className={"select-none " + THEME.textAddress}>{line.address}</span>
+                                    <span className="tracking-[0.2em] whitespace-pre">
+                                      {line.tokens.map((token, tIdx) => {
+                                        if (token.type === 'word') {
+                                          const displayText = token.obj.isRemoved ? '.'.repeat(token.obj.text.length) : token.obj.text;
+                                          return (<span key={tIdx} onClick={() => handleWordClick(token.obj)} className={"cursor-text " + (token.obj.isRemoved ? "opacity-30 pointer-events-none" : "")}>{displayText}</span>);
+                                        } else if (token.type === 'bracket_char') {
+                                          return (<span key={tIdx} onClick={() => handleSecretClick(lIdx + 20, tIdx)} className={"cursor-text " + (token.used ? "opacity-30 pointer-events-none" : "")}>{token.char}</span>);
+                                        } else return <span key={tIdx} className="cursor-text">{token.text}</span>;
+                                      })}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                          <div className={"w-full md:w-64 border-t md:border-t-0 md:border-l pt-4 md:pt-0 md:pl-4 flex flex-col " + THEME.borderDim}>
+                            <div className={"flex-1 p-2 overflow-y-auto h-48 md:h-auto border font-mono text-sm " + THEME.logBg + " " + THEME.borderDim}>
+                              {history.map((line, idx) => (<div key={idx} className="mb-1">{line}</div>))}
+                              <div ref={endRef} />
+                            </div>
+                            {(gameState === 'WON' || gameState === 'LOST') && (
+                              <div className="mt-4 animate-fade-in">
+                                <div className={"p-3 text-center mb-4 border font-bold " + (gameState === 'WON' ? THEME.success : THEME.error)}>
+                                  {gameState === 'WON' ? 'ACCÈS AUTORISÉ' : 'VERROUILLAGE SYSTÈME'}
+                                </div>
+                                {gameState === 'WON' ? (
+                                  <button onClick={() => setGameState('DESKTOP')} className={"w-full py-3 font-bold transition-colors uppercase animate-pulse " + THEME.buttonBg + " " + THEME.buttonText + " " + THEME.buttonHover}>
+                                    Accéder au système
+                                  </button>
+                                ) : null}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              };
+              
+              const root = ReactDOM.createRoot(document.getElementById('root'));
+              root.render(<App />);
+            `;
+
+            const rootBg = network === 'I/O' ? '#ffffff' : '#000000';
+            const scrollTrack = network === 'I/O' ? '#f3f4f6' : '#220000';
+            const scrollThumb = network === 'I/O' ? '#3b82f6' : '#ef4444';
+            const safeComputerName = computerName.replace(/"/g, '\\"');
+            const safeNetworkName = networkName.replace(/"/g, '\\"');
+
+            // On construit le HTML avec soin pour échapper le tag de fin de script
+            const htmlContent = `<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Épreuve de Piratage - ${safeComputerName}</title>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"><\/script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"><\/script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"><\/script>
+    <script src="https://cdn.tailwindcss.com"><\/script>
+    <style>
+        body { background-color: ${rootBg}; margin: 0; padding: 0; }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: ${scrollTrack}; }
+        ::-webkit-scrollbar-thumb { background: ${scrollThumb}; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+    <script type="text/babel">
+        window.INJECTED_DIFFICULTY = ${finalDifficulty};
+        window.INJECTED_SUCCESSES = ${successes};
+        window.INJECTED_NETWORK = "${network}";
+        window.INJECTED_COMPUTER_NAME = "${safeComputerName}";
+        window.INJECTED_NETWORK_NAME = "${safeNetworkName}";
+        window.INJECTED_ITEMS = ${JSON.stringify(items)};
+        ${gameSourceCode}
+    <\/script>
+</body>
+</html>`;
+
+            const blob = new Blob([htmlContent], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `epreuve_${network.replace('/', '')}_${safeComputerName}.html`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+          };
+
+          const isOfficial = network === 'I/O';
+          const editorTheme = isOfficial ? {
+            bgRoot: 'bg-white text-gray-900', panelBg: 'bg-white border-gray-200 shadow-[0_4px_20px_rgba(0,0,0,0.05)]',
+            border: 'border-gray-200', borderDim: 'border-gray-100', textMain: 'text-gray-900', textMuted: 'text-gray-500',
+            textAccent: 'text-blue-600', inputBg: 'bg-gray-50 border-gray-200 text-gray-900 focus:border-blue-500',
+            inputRange: 'accent-blue-500 bg-gray-200', buttonCompile: 'bg-blue-600 hover:bg-blue-500 text-white shadow-[0_0_15px_rgba(59,130,246,0.3)]',
+            logoIcon: '🌳', desktopBg: 'bg-blue-50/50', windowBg: 'bg-white', windowHeader: 'bg-blue-100 border-blue-200 text-blue-900',
+            windowBorder: 'border-blue-200 shadow-xl', iconHover: 'hover:bg-blue-100/80 text-blue-600',
+            taskbarBg: 'bg-gray-200 border-gray-300 text-gray-800'
+          } : {
+            bgRoot: 'bg-black text-gray-300', panelBg: 'bg-black border-red-900 shadow-[0_4px_20px_rgba(239,68,68,0.1)]',
+            border: 'border-red-900', borderDim: 'border-red-950', textMain: 'text-red-500', textMuted: 'text-red-900',
+            textAccent: 'text-red-600', inputBg: 'bg-black border-red-900 text-red-500 focus:border-red-600',
+            inputRange: 'accent-red-600 bg-gray-900', buttonCompile: 'bg-red-700 hover:bg-red-600 text-black shadow-[0_0_15px_rgba(239,68,68,0.4)]',
+            logoIcon: '💀', desktopBg: 'bg-[#050000]', windowBg: 'bg-black', windowHeader: 'bg-red-950 border-red-900 text-red-500',
+            windowBorder: 'border-red-500 shadow-[0_0_30px_rgba(239,68,68,0.1)]', iconHover: 'hover:bg-red-950/60 text-red-500',
+            taskbarBg: 'bg-red-950/80 border-red-900 text-red-500'
+          };
+
+          return (
+            <div className={`min-h-screen p-8 font-sans transition-colors duration-500 select-none ${editorTheme.bgRoot}`}>
+              <div className="max-w-7xl mx-auto space-y-8">
+                
+                <div className={`border-b pb-4 ${editorTheme.border}`}>
+                  <h1 className={`text-3xl font-bold flex items-center gap-3 ${editorTheme.textMain}`}>
+                    <span className="text-4xl">{editorTheme.logoIcon}</span> Console du Maître de Jeu
+                  </h1>
+                  <p className={`mt-2 ${editorTheme.textMuted}`}>Glissez vos fichiers sur un dossier ou la corbeille pour les insérer.</p>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                  
+                  <div className={`p-6 rounded-xl border space-y-8 transition-colors duration-500 ${editorTheme.panelBg} ${editorTheme.border}`}>
+                    <h2 className={`text-xl font-semibold border-b pb-2 ${editorTheme.textMain} ${editorTheme.borderDim}`}>1. Paramètres Système</h2>
+                    
+                    <div className="space-y-6">
+                      <div className="space-y-2">
+                        <label className={`block text-sm font-medium uppercase tracking-wider ${editorTheme.textMuted}`}>Esthétique du Réseau</label>
+                        <div className="grid grid-cols-2 gap-3">
+                          <button onClick={() => handleNetworkChange('I/O')} className={`p-3 rounded-lg border-2 flex flex-col items-center gap-2 transition-all ${network === 'I/O' ? 'border-blue-500 bg-blue-50 text-blue-800' : 'border-gray-200 bg-gray-50 text-gray-400 hover:border-gray-300 hover:text-gray-600'}`}>
+                            <span className="text-2xl">🌳</span><span className="font-bold">I/O</span>
+                          </button>
+                          <button onClick={() => handleNetworkChange('O/I')} className={`p-3 rounded-lg border-2 flex flex-col items-center gap-2 transition-all ${network === 'O/I' ? 'border-red-600 bg-red-950 text-red-500' : 'border-gray-800 bg-black text-gray-600 hover:border-red-900 hover:text-red-800'}`}>
+                            <span className="text-2xl">💀</span><span className="font-bold">O/Ï</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="space-y-4 pt-2">
+                        <div>
+                          <label className={`block text-xs font-medium uppercase tracking-wider mb-1 ${editorTheme.textMuted}`}>Nom du Réseau (Titre)</label>
+                          <input type="text" value={networkName} onChange={(e) => setNetworkName(e.target.value)} className={`w-full border rounded p-2 outline-none transition-colors ${editorTheme.inputBg}`} />
+                        </div>
+                        <div>
+                          <label className={`block text-xs font-medium uppercase tracking-wider mb-1 ${editorTheme.textMuted}`}>Nom de l'Ordinateur Cible</label>
+                          <input type="text" value={computerName} onChange={(e) => setComputerName(e.target.value)} className={`w-full border rounded p-2 outline-none transition-colors ${editorTheme.inputBg}`} />
+                        </div>
+                      </div>
+
+                      <div className={`border-t pt-4 ${editorTheme.borderDim}`}>
+                        <label className={`block text-sm font-medium mb-1 ${editorTheme.textMuted}`}>Difficulté de Base (1 à 10)</label>
+                        <input type="range" min="1" max="10" value={baseDifficulty} onChange={(e) => setBaseDifficulty(parseInt(e.target.value))} className={`w-full h-2 rounded-lg appearance-none cursor-pointer ${editorTheme.inputRange}`} />
+                        <div className={`text-right font-bold mt-1 ${editorTheme.textAccent}`}>{baseDifficulty}</div>
+                      </div>
+
+                      <div>
+                        <label className={`block text-sm font-medium mb-1 ${editorTheme.textMuted}`}>Succès au Jet d'Intelligence (0 à 10)</label>
+                        <input type="range" min="0" max="10" value={successes} onChange={(e) => setSuccesses(parseInt(e.target.value))} className={`w-full h-2 rounded-lg appearance-none cursor-pointer ${editorTheme.inputRange}`} />
+                        <div className={`text-right font-bold mt-1 ${editorTheme.textAccent}`}>{successes}</div>
+                      </div>
+
+                      <div className={`p-4 rounded-lg border mt-6 ${isOfficial ? 'bg-blue-50 border-blue-200' : 'bg-red-950/30 border-red-900'}`}>
+                        <p className={`text-sm uppercase tracking-wider mb-1 ${editorTheme.textMuted}`}>Difficulté Finale Calculée</p>
+                        <div className={`text-3xl font-black flex items-center gap-2 ${editorTheme.textAccent}`}>
+                          {finalDifficulty}
+                          <span className={`text-sm font-normal ${editorTheme.textMuted}`}>
+                            ({finalDifficulty === 10 ? 'Punitif' : finalDifficulty <= 3 ? 'Facile' : 'Modéré'})
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="pt-4">
+                      <button onClick={generateTrialHTML} className={`w-full py-4 font-bold rounded-lg transition-all flex items-center justify-center gap-2 text-lg ${editorTheme.buttonCompile}`}>
+                        <span>💾</span> Générer l'Épreuve HTML
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* COLONNES DROITE : BUREAU VIRTUEL */}
+                  <div className={`lg:col-span-2 p-6 rounded-xl border flex flex-col h-[750px] transition-colors duration-500 ${editorTheme.panelBg} ${editorTheme.border}`}>
+                    
+                    <div className={`flex justify-between items-center border-b pb-4 mb-4 ${editorTheme.borderDim}`}>
+                      <h2 className={`text-xl font-semibold ${editorTheme.textMain}`}>2. Édition du Bureau Interactif</h2>
+                      <div className="flex gap-2">
+                        <button onClick={() => addItem('file')} className={`px-3 py-1.5 border rounded font-medium text-sm hover:opacity-80 ${editorTheme.textMain} ${editorTheme.border}`}>+ Fichier</button>
+                        <button onClick={() => addItem('folder')} className={`px-3 py-1.5 border rounded font-medium text-sm hover:opacity-80 ${editorTheme.textMain} ${editorTheme.border}`}>+ Dossier</button>
+                      </div>
+                    </div>
+
+                    <div 
+                      ref={desktopRef}
+                      onMouseMove={handleMouseMove}
+                      onMouseUp={handleMouseUp}
+                      onMouseLeave={handleMouseUp}
+                      className={`relative flex-1 border rounded overflow-hidden flex flex-col ${editorTheme.borderDim} ${editorTheme.desktopBg}`}
+                    >
+                      
+                      {currentFolderId && (
+                        <div className={`w-full p-2 border-b flex justify-between items-center z-10 ${editorTheme.windowHeader}`}>
+                          <div className="flex items-center gap-4">
+                            <span className="font-bold opacity-70">
+                              Bureau &gt; {currentFolder?.title || 'Dossier'}
+                            </span>
+                            {currentFolder?.id !== 'trash' && (
+                              <button onClick={() => setSelectedItemId(currentFolder.id)} className="px-2 py-1 text-xs border border-current rounded opacity-70 hover:opacity-100">✏️ Éditer Dossier</button>
+                            )}
+                          </div>
+                          <button onClick={() => setCurrentFolderId(null)} className="px-3 hover:bg-black/20 rounded font-bold">
+                            ⬅ Retour
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="flex-1 relative w-full h-full">
+                        {currentItems.map(item => (
+                          <div 
+                            key={item.id} 
+                            onMouseDown={(e) => handleMouseDown(e, item.id)}
+                            style={{ position: 'absolute', left: item.x, top: item.y, zIndex: dragInfo?.id === item.id ? 50 : 10 }}
+                            className={`w-24 flex flex-col items-center gap-2 p-2 rounded cursor-pointer group ${editorTheme.iconHover} ${dragInfo?.id === item.id ? 'opacity-80 scale-105' : ''}`}
+                          >
+                            <DesktopIcon type={item.type} isOfficial={isOfficial} />
+                            <span className="text-xs text-center break-words w-full px-1 bg-black/50 text-white rounded pointer-events-none">
+                              {item.title}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* FENÊTRE MODALE D'ÉDITION */}
+                      {selectedItem && (
+                        <div className={`absolute top-8 left-8 right-8 bottom-12 border flex flex-col z-40 shadow-2xl ${editorTheme.windowBg} ${editorTheme.windowBorder}`}>
+                          
+                          <div className={`flex justify-between items-center p-3 border-b ${editorTheme.windowHeader}`}>
+                            <span className="font-bold flex items-center gap-2">
+                              <div className="w-5 h-5"><DesktopIcon type={selectedItem.type} isOfficial={isOfficial} /></div>
+                              Édition
+                            </span>
+                            <button onClick={() => setSelectedItemId(null)} className="px-2 hover:bg-black/10 rounded font-bold">X</button>
+                          </div>
+
+                          <div className="flex-1 p-6 flex flex-col gap-4 overflow-y-auto">
+                            <div>
+                              <label className={`block text-xs font-medium uppercase tracking-wider mb-1 ${editorTheme.textMuted}`}>Titre de l'icône</label>
+                              <input 
+                                type="text" 
+                                value={selectedItem.title}
+                                onChange={(e) => updateSelectedItem('title', e.target.value)}
+                                className={`w-full border rounded p-2 outline-none font-mono transition-colors ${editorTheme.inputBg}`} 
+                              />
+                            </div>
+                            
+                            {selectedItem.type === 'file' && (
+                              <div className="flex-1 flex flex-col">
+                                <label className={`block text-xs font-medium uppercase tracking-wider mb-1 ${editorTheme.textMuted}`}>Contenu secret (Texte brut)</label>
+                                <textarea 
+                                  value={selectedItem.content}
+                                  onChange={(e) => updateSelectedItem('content', e.target.value)}
+                                  className={`w-full flex-1 border rounded p-3 outline-none font-mono resize-none leading-relaxed transition-colors ${editorTheme.inputBg}`} 
+                                  placeholder="Rédigez ici le rapport ou le code d'accès..." 
+                                />
+                              </div>
+                            )}
+                          </div>
+
+                          <div className={`p-4 border-t flex justify-between bg-black/5 ${editorTheme.borderDim}`}>
+                            {selectedItem.type !== 'trash' ? (
+                              <button onClick={() => removeItem(selectedItem.id)} className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white font-bold rounded flex items-center gap-2">
+                                🗑️ Supprimer
+                              </button>
+                            ) : <div></div>}
+                            <button onClick={() => setSelectedItemId(null)} className={`px-4 py-2 font-bold rounded ${isOfficial ? 'bg-blue-600 text-white' : 'bg-red-900 text-red-100'}`}>
+                              Enregistrer
+                            </button>
+                          </div>
+                        </div>
+                      )}
+
+                      {/* BARRE DES TÂCHES */}
+                      <div className={`w-full flex justify-between items-center p-2 text-sm z-30 border-t ${editorTheme.taskbarBg} ${editorTheme.borderDim}`}>
+                        <div className="flex items-center gap-3 font-bold">
+                          <span className="text-lg">{editorTheme.logoIcon}</span>
+                          <span>{isOfficial ? 'I/O' : 'O/Ï'}</span>
+                          <span className="opacity-50">|</span>
+                          <span>Aldébaran Online</span>
+                        </div>
+                        <div className="flex items-center gap-3 font-bold">
+                          <span className="animate-pulse">🟢 En ligne</span>
+                          <span>{systemTime}</span>
+                        </div>
+                      </div>
+
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+            </div>
+          );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<TerminalEditor />);
+    </script>
+</body>
+</html>
